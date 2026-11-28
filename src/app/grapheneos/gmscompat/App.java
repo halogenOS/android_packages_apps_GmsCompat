@@ -71,6 +71,7 @@ public class App extends Application {
 
     public interface MainProcessPrefs {
         String LOCATION_REQUEST_REDIRECTION_ENABLED = "enabled_redirections"; // historical name
+        String LOCATION_REROUTE_FORCED_BY_GMS_CORE_PERMISSION = "location_reroute_forced_by_GmsCore_permission";
 
         String GmsCore_POWER_EXEMPTION_PROMPT_DISMISSED = "GmsCore_power_exemption_prompt_dismissed_2";
         String GmsCore_BACKGROUND_DATA_EXEMPTION_PROMPT_DISMISSED = "GmsCore_background_data_exemption_prompt_dismissed";

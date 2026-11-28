@@ -30,6 +30,7 @@ class MainWrapperFragment : BaseCollapsingToolbarFragment() {
 
 class MainFragment : SettingsBasePreferenceFragment() {
     lateinit var potentialIssuesCategory: PreferenceCategory
+    private lateinit var locationRerouteSwitch: SwitchPreferenceCompat
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         val ctx = preferenceManager.context
@@ -85,10 +86,9 @@ class MainFragment : SettingsBasePreferenceFragment() {
             title = getString(R.string.geolocation)
             screen.addPreference(this)
 
-            SwitchPreferenceCompat(ctx).apply {
+            locationRerouteSwitch = SwitchPreferenceCompat(ctx).apply {
                 title = getString(R.string.reroute_location_requests_to_os_apis)
                 isSingleLineTitle = false
-                isChecked = BinderDefs.isEnabled(BinderDefGroup.LOCATION)
                 setOnPreferenceChangeListener { _, value ->
                     val redirectionEnabled = value as Boolean
                     BinderDefs.setEnabled(BinderDefGroup.LOCATION, redirectionEnabled)
@@ -195,7 +195,7 @@ class MainFragment : SettingsBasePreferenceFragment() {
         var addAlwaysOnScanningSettingsButton = false
         var addSelfSettingsButton = false
 
-        if (BinderDefs.isEnabled(BinderDefGroup.LOCATION)) {
+        if (BinderDefs.isLocationRequestRerouted()) {
             if (psHasAnyLocationPerm) {
                 sb.separator()
                 sb.resString(R.string.location_redirection_extra_permissions)
@@ -304,7 +304,17 @@ class MainFragment : SettingsBasePreferenceFragment() {
 
     override fun onResume() {
         super.onResume()
+        updateLocationRerouteSwitch()
         updatePotentialIssues()
+    }
+
+    private fun updateLocationRerouteSwitch() {
+        val isForced = BinderDefs.isLocationRerouteForcedByGmsCorePermission()
+        locationRerouteSwitch.apply {
+            isEnabled = !isForced
+            isChecked = BinderDefs.isLocationRequestRerouted()
+            summary = if (isForced) getString(R.string.location_reroute_forced_by_play_services_permission) else null
+        }
     }
 
     fun PreferenceGroup.addPref(): Preference {

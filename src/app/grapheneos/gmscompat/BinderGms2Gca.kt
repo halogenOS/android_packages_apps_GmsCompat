@@ -65,6 +65,10 @@ object BinderGms2Gca : IGms2Gca.Stub() {
             throw e
         }
 
+        if (packageName == PACKAGE_GMS_CORE) {
+            BinderDefs.restartLocationClientsIfGmsCorePermissionChangedRouting()
+        }
+
         // Config holder update event might be delivered after GMS process starts if both
         // GMS component and GmsCompatConfig holder are updated together, atomically.
         // This would lead to crashes or errors if the new version of GMS component

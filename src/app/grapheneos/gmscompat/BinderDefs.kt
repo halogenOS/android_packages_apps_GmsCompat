@@ -3,7 +3,6 @@ package app.grapheneos.gmscompat
 import android.Manifest
 import android.app.ActivityManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.ext.PackageId
 import android.os.BinderDef
 import android.util.ArrayMap
@@ -53,22 +52,48 @@ object BinderDefs {
     }
 
     private fun isEnabled(callerPkg: String, ifaceName: String): Boolean {
-        return isEnabled(getGroupFromIfaceName(ifaceName), callerPkg)
+        return when (getGroupFromIfaceName(ifaceName)) {
+            BinderDefGroup.LOCATION -> isLocationRequestOfCallerRerouted(callerPkg)
+        }
     }
 
-    fun isEnabled(group: BinderDefGroup, callerPkg: String? = null): Boolean {
+    private fun isLocationRequestOfCallerRerouted(callerPkg: String): Boolean {
+        if (callerPkg == PackageId.ANDROID_AUTO_NAME && !appHasPermission(callerPkg, Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            // Android Auto crashes in some cases when the GmsCore location
+            // service is used without holding any location permission.
+            //
+            // Usage of the GmsCompat location service reimplementation avoid this issue.
+            return true
+        }
+        return isLocationRequestRerouted()
+    }
+
+    fun isLocationRequestRerouted() = isLocationRerouteForcedByGmsCorePermission() || isEnabled(BinderDefGroup.LOCATION)
+
+    fun isLocationRerouteForcedByGmsCorePermission() = !gmsCoreHasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+
+    // Clients keep the BinderDef they got until their process ends (GmcBinderDefs.seenInterfaces).
+    @Synchronized
+    fun restartLocationClientsIfGmsCorePermissionChangedRouting() {
+        val isForced = isLocationRerouteForcedByGmsCorePermission()
+        val prefs = App.preferences()
+        val k = MainProcessPrefs.LOCATION_REROUTE_FORCED_BY_GMS_CORE_PERMISSION
+        val wasForced: Boolean? = if (prefs.contains(k)) prefs.getBoolean(k, isForced) else null
+        if (wasForced == isForced) {
+            return
+        }
+        prefs.edit {
+            putBoolean(k, isForced)
+        }
+        if (wasForced != null && !isEnabled(BinderDefGroup.LOCATION)) {
+            notifyStateChanged(BinderDefGroup.LOCATION)
+        }
+    }
+
+    fun isEnabled(group: BinderDefGroup): Boolean {
         val prefs = App.preferences()
         return when (group) {
             BinderDefGroup.LOCATION -> {
-                if (callerPkg == PackageId.GMS_CORE_NAME || callerPkg == PackageId.ANDROID_AUTO_NAME) {
-                    if (App.ctx().packageManager.checkPermission(Manifest.permission.ACCESS_COARSE_LOCATION, callerPkg) != PackageManager.PERMISSION_GRANTED) {
-                        // GmsCore and Android Auto crash in some cases when the GmsCore location
-                        // service is used without holding any location permission.
-                        //
-                        // Usage of the GmsCompat location service reimplementation avoid this issue.
-                        return true
-                    }
-                }
                 val k = MainProcessPrefs.LOCATION_REQUEST_REDIRECTION_ENABLED
                 // getLong is used for compatibility with historical setting key
                 val v = prefs.getLong(k, -1L)
@@ -93,6 +118,10 @@ object BinderDefs {
             }
         }
 
+        notifyStateChanged(group)
+    }
+
+    private fun notifyStateChanged(group: BinderDefGroup) {
         val changedIfaceNames: Array<String> = group.services.map { it.ifaceName }.toTypedArray()
 
         val intent = Intent(BinderDefStateListener.INTENT_ACTION).apply {
