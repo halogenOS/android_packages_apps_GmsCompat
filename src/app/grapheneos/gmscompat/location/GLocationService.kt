@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.location.Location
 import android.location.LocationManager
-import android.os.CancellationSignal
 import android.os.DeadObjectException
 import android.os.IBinder
 import android.util.Log
@@ -38,7 +37,6 @@ import com.google.android.gms.location.internal.LocationReceiver
 import com.google.android.gms.location.internal.LocationRequestUpdateData
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.function.Consumer
 
 private const val TAG = "GLocationService"
 
@@ -231,16 +229,9 @@ class GLocationService(val ctx: Context) : IGoogleLocationManagerService.Stub() 
 
         val provider = OsLocationProvider.get(client, request.priority, request.granularity)
 
-        val osRequest = android.location.LocationRequest.Builder(0L).apply {
-            setDurationMillis(request.durationMillis)
-            setQuality(gmsPriorityToOsQuality(request.priority))
-            setCoarse(provider.coarse)
-        }.build()
-
-        val consumer = Consumer<Location> { location ->
-            // (location.elapsedRealtimeAgeMillis <= request.maxUpdateAgeMillis) check is not needed,
-            // maxUpdateAgeMillis applies only to historical locations which are never returned
-            // by OsLocationProvider
+        return CurrentLocationCall(client, provider, request, listenerCallbacksExecutor) { location ->
+            // maxUpdateAgeMillis is checked by CurrentLocationCall, it applies only to the cached
+            // location returned at once, the OS request it then makes returns no historical location
 
             try {
                 // client code expects Status.SUCCESS even when the result is null
@@ -248,19 +239,7 @@ class GLocationService(val ctx: Context) : IGoogleLocationManagerService.Stub() 
             } catch (e: DeadObjectException) {
                 Log.d(TAG, "getCurrentLocation callback", e)
             }
-        }
-
-        val cancellationSignal = CancellationSignal()
-
-        client.locationManager.getCurrentLocation(provider.name, osRequest, cancellationSignal,
-            listenerCallbacksExecutor, consumer)
-
-        return object : ICancelToken.Stub() {
-            override fun cancel() {
-                logd{"cancel signal"}
-                cancellationSignal.cancel()
-            }
-        }
+        }.apply { start() }
     }
 
     override fun getCurrentLocation2(request: CurrentLocationRequest, receiver: LocationReceiver): ICancelToken {
