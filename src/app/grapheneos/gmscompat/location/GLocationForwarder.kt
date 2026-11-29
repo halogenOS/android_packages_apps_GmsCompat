@@ -18,10 +18,6 @@ abstract class GLocationForwarder {
 
     abstract fun forwardLocations(ctx: Context, locations: List<Location>): Boolean
     abstract fun onLocationAvailabilityChanged(ctx: Context, la: LocationAvailability): Boolean
-
-    fun unregister() {
-        removeListener(listeners, listenerKey())
-    }
 }
 
 class GlfPendingIntent(val pendingIntent: PendingIntent) : GLocationForwarder() {

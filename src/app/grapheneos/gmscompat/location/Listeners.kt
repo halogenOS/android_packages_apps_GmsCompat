@@ -23,8 +23,7 @@ fun getAllOsLocationListeners(listeners: Listeners): List<OsLocationListener> {
 fun updateListener(gls: GLocationService, client: Client, key: Any, listener: OsLocationListener) {
     val listeners = gls.listeners
     synchronized(listeners) {
-        client.locationManager.requestLocationUpdates(listener.provider.name, listener.request,
-            gls.listenerCallbacksExecutor, listener)
+        listener.register(gls.listenerCallbacksExecutor)
 
         val curIdx = listeners.indexOfKey(key)
         if (curIdx >= 0) {
@@ -51,5 +50,13 @@ fun removeListener(listeners: Listeners, key: Any) {
         listeners.valueAt(idx).unregister()
         listeners.removeAt(idx)
         logd{"removed listener ${key.javaClass}, listenerCount ${listeners.size}"}
+    }
+}
+
+fun removeListener(listeners: Listeners, key: Any, listener: OsLocationListener) {
+    synchronized(listeners) {
+        if (listeners[key] === listener) {
+            removeListener(listeners, key)
+        }
     }
 }

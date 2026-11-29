@@ -13,6 +13,7 @@ import app.grapheneos.gmscompat.logd
 import com.google.android.gms.location.LocationAvailability
 import com.google.android.gms.location.LocationRequest
 import java.util.Collections
+import java.util.concurrent.Executor
 import kotlin.math.max
 import kotlin.math.min
 
@@ -31,10 +32,13 @@ fun LocationRequest.toOsLocationRequest(coarse: Boolean): android.location.Locat
     b.setMinUpdateDistanceMeters(minUpdateDistanceMeters)
     b.setMaxUpdateDelayMillis(maxUpdateDelayMillis)
 
-    if (expirationTime != Long.MAX_VALUE) {
-        durationMillis = min(max(1L, expirationTime - SystemClock.elapsedRealtime()), durationMillis)
-    }
-    b.setDurationMillis(durationMillis)
+    b.setDurationMillis(
+        if (expirationTime == Long.MAX_VALUE) {
+            durationMillis
+        } else {
+            min(max(1L, expirationTime - SystemClock.elapsedRealtime()), durationMillis)
+        }
+    )
     // see OsLocationProvider.coarse
     b.setCoarse(coarse)
 
@@ -83,14 +87,17 @@ class OsLocationListener(val client: Client, val provider: OsLocationProvider,
         }
         if (!forwarder.forwardLocations(client.ctx, locations)) {
             Log.w(TAG, "forwardLocations failed, unregistering")
-            forwarder.unregister()
+            end()
+        }
+        if (synchronized(this) { ++deliveredUpdates == request.maxUpdates }) {
+            end()
         }
     }
 
     private fun onLocationAvailabilityChanged(available: Boolean) {
         if (!forwarder.onLocationAvailabilityChanged(client.ctx, LocationAvailability.get(available))) {
             Log.w(TAG, "onLocationAvailabilityChanged failed, unregistering")
-            forwarder.unregister()
+            end()
         }
     }
 
@@ -106,6 +113,16 @@ class OsLocationListener(val client: Client, val provider: OsLocationProvider,
         onLocationAvailabilityChanged(false)
     }
 
+    private var deliveredUpdates = 0
+    private val endTimer = RequestEndTimer(::end)
+
+    fun register(executor: Executor) {
+        client.locationManager.requestLocationUpdates(provider.name, request, executor, this)
+        endTimer.start(request.durationMillis)
+    }
+
+    private fun end() = removeListener(forwarder.listeners, forwarder.listenerKey(), this)
+
     private var isUnregistered = false
 
     fun unregister() {
@@ -116,6 +133,7 @@ class OsLocationListener(val client: Client, val provider: OsLocationProvider,
                 return
             }
             client.locationManager.removeUpdates(this)
+            endTimer.cancel()
             isUnregistered = true
             flushCallbacks = this.flushCallbacks
             this.flushCallbacks = null
